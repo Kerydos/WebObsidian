@@ -58,7 +58,7 @@ export function useVault() {
   const activePathRef = useRef(activePath);
   const editorValueRef = useRef(editorValue);
   const documentsRef = useRef(documents);
-  const savePromiseRef = useRef<Promise<void> | null>(null);
+  const savePromiseRef = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => void (activePathRef.current = activePath), [activePath]);
   useEffect(() => void (editorValueRef.current = editorValue), [editorValue]);
@@ -114,15 +114,23 @@ export function useVault() {
         await db.settings.put({ key: LAST_VAULT_KEY, value: remembered }).catch(() => undefined);
         setPendingLocalFolder(null);
       }
+      const preferred = options.preferredActivePath ?? readLastNote(nextRepository);
+      const activePathCandidate = preferred && nextDocuments.has(preferred) ? preferred : nextEntries[0]?.path;
+      // 조용한 재조회 중에도 편집 중인 노트는 입력 내용과 기준 리비전을 그대로 둔다.
+      // 덮어쓰면 입력이 사라지고, 리비전을 유지해야 다른 곳의 변경과의 충돌(409)이 감지된다.
+      const previous = activePathCandidate ? documentsRef.current.get(activePathCandidate) : undefined;
+      const keepEditor = Boolean(options.silent && previous && activePathCandidate === activePathRef.current
+        && editorValueRef.current !== previous.content);
+      if (keepEditor && previous) nextDocuments.set(previous.path, previous);
       setRepository(nextRepository);
       setEntries(nextEntries);
       setFolders(nextFolders);
       setDocuments(nextDocuments);
-      const preferred = options.preferredActivePath ?? readLastNote(nextRepository);
-      const activePathCandidate = preferred && nextDocuments.has(preferred) ? preferred : nextEntries[0]?.path;
       setActivePath(activePathCandidate);
-      setEditorValue(activePathCandidate ? nextDocuments.get(activePathCandidate)?.content ?? '' : '');
-      setSaveState('saved');
+      if (!keepEditor) {
+        setEditorValue(activePathCandidate ? nextDocuments.get(activePathCandidate)?.content ?? '' : '');
+        setSaveState('saved');
+      }
     } catch (cause) {
       setError(messageOf(cause));
     } finally {
@@ -132,7 +140,7 @@ export function useVault() {
 
   // 볼트 목록 로드는 화면이 뜨자마자 시작해야 하며, 로딩 표시를 위해 동기적으로 상태를 켠다.
   useEffect(() => {
-    void navigator.storage.persist?.();
+    void navigator.storage?.persist?.();
     void (async () => {
       const remembered = (await db.settings.get(LAST_VAULT_KEY).catch(() => undefined))?.value as RememberedVault | undefined;
       if (remembered?.kind === 'opfs') return loadRepository(new OpfsVaultRepository());
@@ -149,22 +157,23 @@ export function useVault() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadRepository]);
 
-  const saveActive = useCallback(async () => {
-    if (savePromiseRef.current) return savePromiseRef.current;
+  // 저장했거나 저장할 내용이 없으면 true, 실패하면 false.
+  // 진행 중인 저장이 있으면 끝날 때까지 기다린 뒤 그 사이 바뀐 내용을 이어서 저장한다
+  // (진행 중인 저장만 기다리고 돌아가면 그 뒤의 입력이 버려진다).
+  const saveActive = useCallback(async (): Promise<boolean> => {
+    while (savePromiseRef.current) await savePromiseRef.current;
     const path = activePathRef.current;
     const current = path ? documentsRef.current.get(path) : undefined;
     const content = editorValueRef.current;
-    if (!path || !current || current.content === content) return;
+    if (!path || !current || current.content === content) return true;
 
     setSaveState('saving');
     const operation = repository
       .write(path, content, current.revision)
       .then(async (saved) => {
-        setDocuments((previous) => {
-          const next = new Map(previous);
-          next.set(path, saved);
-          return next;
-        });
+        // 이어지는 저장이 새 리비전을 쓰도록 ref를 바로 갱신한다(effect 동기화는 렌더 이후라 늦다).
+        documentsRef.current = new Map(documentsRef.current).set(path, saved);
+        setDocuments((previous) => new Map(previous).set(path, saved));
         setEntries((previous) => previous.map((entry) => (entry.path === path ? saved : entry)));
         await db.notes.put({
           vault: repository.name,
@@ -173,10 +182,12 @@ export function useVault() {
           content: saved.content,
         });
         if (activePathRef.current === path && editorValueRef.current === content) setSaveState('saved');
+        return true;
       })
       .catch((cause) => {
         setSaveState('error');
         setError(messageOf(cause));
+        return false;
       })
       .finally(() => {
         savePromiseRef.current = null;
@@ -184,6 +195,25 @@ export function useVault() {
     savePromiseRef.current = operation;
     return operation;
   }, [repository]);
+
+  // 편집 중인 노트를 떠나기 전에 저장한다. 저장에 실패하면 변경 내용을 버릴지 묻고, 취소하면 false.
+  const saveBeforeLeaving = useCallback(async () => {
+    if (await saveActive()) return true;
+    return window.confirm('저장하지 못한 변경 내용이 있습니다. 변경 내용을 버리고 계속할까요?');
+  }, [saveActive]);
+
+  // 저장되지 않은 편집이 있으면 탭을 닫기 전에 저장을 시작하고, 브라우저 확인 창으로 이탈을 막는다.
+  useEffect(() => {
+    const warnUnsaved = (event: BeforeUnloadEvent) => {
+      const path = activePathRef.current;
+      const current = path ? documentsRef.current.get(path) : undefined;
+      if (!current || current.content === editorValueRef.current) return;
+      void saveActive();
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warnUnsaved);
+    return () => window.removeEventListener('beforeunload', warnUnsaved);
+  }, [saveActive]);
 
   // 본문이 저장되지 않은 상태가 되면 즉시 '편집 중'으로 표시하고 650ms 후 자동 저장한다.
   useEffect(() => {
@@ -201,7 +231,7 @@ export function useVault() {
         setSelectedFolder(null);
         return;
       }
-      await saveActive();
+      if (!(await saveBeforeLeaving())) return;
       const document = documentsRef.current.get(path);
       if (!document) return;
       setActivePath(path);
@@ -210,7 +240,7 @@ export function useVault() {
       setQuery('');
       setSelectedFolder(null);
     },
-    [saveActive],
+    [saveBeforeLeaving],
   );
 
   // 외부 변경 반영: 보류 중인 저장을 마친 뒤 조용히 전체를 다시 불러온다.
@@ -291,7 +321,7 @@ export function useVault() {
     if (!handle) return;
     try {
       if (await handle.requestPermission?.({ mode: 'readwrite' }) !== 'granted') throw new Error('로컬 폴더 접근 권한이 거부되었습니다.');
-      await saveActive();
+      if (!(await saveBeforeLeaving())) return;
       await loadRepository(new LocalFsVaultRepository(handle));
     } catch (cause) {
       setError(messageOf(cause));
@@ -310,7 +340,7 @@ export function useVault() {
       return;
     }
     try {
-      await saveActive();
+      if (!(await saveBeforeLeaving())) return;
       const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
       await loadRepository(new LocalFsVaultRepository(handle));
     } catch (cause) {
@@ -346,7 +376,7 @@ export function useVault() {
   const createNote = async (kind: NoteKind, name: string) => {
     setCreateTarget(null);
     try {
-      await saveActive();
+      if (!(await saveBeforeLeaving())) return;
       const path = newNotePath(kind, name);
       const base = fileName(path).replace(/(\.excalidraw)?\.md$/i, '');
       const created = await repository.create(path, kind === 'drawing' ? serializeExcalidraw({ elements: [] }) : `# ${base}\n\n`);
@@ -376,7 +406,7 @@ export function useVault() {
     if (newPath === path) return;
     try {
       if (entries.some((entry) => entry.path === newPath)) throw new Error('같은 이름의 노트가 이미 있습니다.');
-      if (activePathRef.current === path) await saveActive();
+      if (activePathRef.current === path && !(await saveBeforeLeaving())) return;
       const moved = await repository.rename(path, newPath);
       setEntries((previous) => previous.map((entry) => (entry.path === path ? moved : entry)).sort((a, b) => a.path.localeCompare(b.path)));
       setDocuments((previous) => {
@@ -403,7 +433,7 @@ export function useVault() {
     if (newPath === path) return;
     try {
       if (folders.some((folder) => folder.path === newPath)) throw new Error('같은 이름의 폴더가 이미 있습니다.');
-      await saveActive();
+      if (!(await saveBeforeLeaving())) return;
       await repository.renameFolder(path, newPath);
       setSelectedFolder((current) => {
         if (!current) return current;
@@ -534,7 +564,7 @@ export function useVault() {
         await selectNote(path);
         return;
       }
-      await saveActive();
+      if (!(await saveBeforeLeaving())) return;
       const name = fileName(path).replace(/\.md$/i, '');
       const created = await repository.create(path, `# ${name}\n\n`);
       setEntries((previous) => [...previous, created].sort((a, b) => a.path.localeCompare(b.path)));
@@ -579,6 +609,7 @@ export function useVault() {
     documentsRef,
     loadRepository,
     saveActive,
+    saveBeforeLeaving,
     selectNote,
     reloadSilently,
     hasDocument,

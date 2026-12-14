@@ -5,6 +5,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { livePreview } from './editor/livePreview';
 import { CjkEmphasis, Highlight, listIndentKeymap, timeSnippet } from './editor/markdownExtensions';
+import { wikiLinkCompletionSource } from './editor/wikiLinkCompletion';
 
 interface MarkdownEditorProps {
   value: string;
@@ -15,15 +16,18 @@ interface MarkdownEditorProps {
   onReady?: (scrollToLine: ((line: number) => void) | null) => void;
   // 맞춤법 검사 결과. 이후 편집은 CodeMirror가 위치를 따라 옮긴다.
   diagnostics?: Diagnostic[];
+  getNotePaths?: () => string[];
 }
 
-export default function MarkdownEditor({ value, readOnly = false, onChange, onNavigateWikiLink, onScrollLine, onReady, diagnostics }: MarkdownEditorProps) {
+export default function MarkdownEditor({ value, readOnly = false, onChange, onNavigateWikiLink, onScrollLine, onReady, diagnostics, getNotePaths }: MarkdownEditorProps) {
   const navigateRef = useRef(onNavigateWikiLink);
+  const notePathsRef = useRef(getNotePaths);
   // 콜백은 커밋 이후 에디터 이벤트에서만 호출되므로, 커밋 시점에 최신 값을 담는다.
   useEffect(() => {
     navigateRef.current = onNavigateWikiLink;
     scrollLineRef.current = onScrollLine;
     readyRef.current = onReady;
+    notePathsRef.current = getNotePaths;
   });
   const scrollLineRef = useRef(onScrollLine);
   const readyRef = useRef(onReady);
@@ -45,6 +49,9 @@ export default function MarkdownEditor({ value, readOnly = false, onChange, onNa
   const extensions = useMemo(
     () => [
       markdown({ base: markdownLanguage, extensions: [Highlight, CjkEmphasis] }),
+      // [[ 입력 중이면 볼트의 노트 이름을 제안한다. 목록 조회는 이벤트 시점에 ref로 최신 값을 읽는다.
+      // eslint-disable-next-line react-hooks/refs
+      markdownLanguage.data.of({ autocomplete: wikiLinkCompletionSource(() => notePathsRef.current?.() ?? []) }),
       // 확장은 에디터당 한 번만 생성되므로 최신 콜백은 ref로 전달한다(이벤트 시점에 호출됨).
       // eslint-disable-next-line react-hooks/refs
       livePreview((target) => navigateRef.current?.(target)),

@@ -220,6 +220,6 @@ flowchart LR
 
 ## 7. 관련 상세 문서
 
-- [시스템 아키텍처 상세 명세서 (SYSTEM_ARCHITECTURE.md)](file:///Users/sean/Workspace/WebObsidian/SYSTEM_ARCHITECTURE.md)
-- [핵심 기능 모듈별 구현 코드 가이드 (CORE_IMPLEMENTATION_GUIDE.md)](file:///Users/sean/Workspace/WebObsidian/CORE_IMPLEMENTATION_GUIDE.md)
-- [프로젝트 스타터 템플릿 & 디렉토리 구조 (PROJECT_STARTER_TEMPLATE.md)](file:///Users/sean/Workspace/WebObsidian/PROJECT_STARTER_TEMPLATE.md)
+- [시스템 아키텍처 상세 명세서 (SYSTEM_ARCHITECTURE.md)](file:///Users/sean/Workspace/markdown-knowledge-webapp/SYSTEM_ARCHITECTURE.md)
+- [핵심 기능 모듈별 구현 코드 가이드 (CORE_IMPLEMENTATION_GUIDE.md)](file:///Users/sean/Workspace/markdown-knowledge-webapp/CORE_IMPLEMENTATION_GUIDE.md)
+- [프로젝트 스타터 템플릿 & 디렉토리 구조 (PROJECT_STARTER_TEMPLATE.md)](file:///Users/sean/Workspace/markdown-knowledge-webapp/PROJECT_STARTER_TEMPLATE.md)

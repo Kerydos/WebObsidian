@@ -1,10 +1,13 @@
 import { markdownLanguage } from '@codemirror/lang-markdown';
-import { syntaxTree } from '@codemirror/language';
+import { defaultHighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { StateField, type EditorState, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common';
+import type { SyntaxNode, SyntaxNodeRef, Tree } from '@lezer/common';
+import { highlightCode } from '@lezer/highlight';
 import type { MarkdownParser } from '@lezer/markdown';
+import { findCodeLanguage } from './codeLanguages';
 import { CjkEmphasis, Highlight } from './markdownExtensions';
+import { appendColumn, appendRow, buildTableText, parseTableText, removeLastColumn, removeLastRow, type TableModel } from './tableEdit';
 
 type MarkerRange = { from: number; to: number };
 type VisibleRange = { from: number; to: number };
@@ -440,9 +443,26 @@ class ImageWidget extends EditableWidget {
   }
 }
 
+// 구문 트리를 기본 하이라이트 스타일의 클래스가 붙은 span으로 펼친다.
+export function highlightedCode(code: string, tree: Tree) {
+  const fragment = document.createDocumentFragment();
+  highlightCode(code, tree, defaultHighlightStyle, (text, classes) => {
+    if (!classes) {
+      fragment.append(text);
+      return;
+    }
+    const span = document.createElement('span');
+    span.className = classes;
+    span.textContent = text;
+    fragment.append(span);
+  }, () => fragment.append('\n'));
+  return fragment;
+}
+
 class CodeBlockWidget extends EditableWidget {
   constructor(from: number, readonly code: string, readonly language?: string) { super(from); }
   eq(other: WidgetType) { return other instanceof CodeBlockWidget && super.eq(other) && other.code === this.code && other.language === this.language; }
+
   toDOM(view: EditorView) {
     const wrapper = document.createElement('div');
     wrapper.className = 'cm-live-code-block';
@@ -456,6 +476,17 @@ class CodeBlockWidget extends EditableWidget {
     code.textContent = this.code;
     pre.append(code);
     wrapper.append(pre);
+    // 언어 로드는 비동기라 먼저 평문을 보여 주고, 로드되면 하이라이트된 span으로 바꾼다.
+    // 정적 DOM만 만들므로 위젯이 버려져도 정리할 것이 없다(중첩 EditorView는 CodeMirror가
+    // DOM을 재사용할 때 destroy가 불리지 않아 누수된다).
+    const description = findCodeLanguage(this.language);
+    if (description) {
+      void description.load().then((support) => {
+        code.replaceChildren(highlightedCode(this.code, support.language.parser.parse(this.code)));
+      }, () => {
+        // 언어 로드에 실패하면 평문 그대로 둔다.
+      });
+    }
     this.bindEdit(wrapper, view);
     return wrapper;
   }
@@ -526,11 +557,45 @@ function renderInlineMarkdown(container: HTMLElement, text: string) {
 }
 
 class TableWidget extends EditableWidget {
-  constructor(from: number, readonly rows: string[][]) { super(from); }
-  eq(other: WidgetType) { return other instanceof TableWidget && super.eq(other) && JSON.stringify(other.rows) === JSON.stringify(this.rows); }
+  constructor(from: number, readonly to: number, readonly rows: string[][]) { super(from); }
+  eq(other: WidgetType) { return other instanceof TableWidget && super.eq(other) && other.to === this.to && JSON.stringify(other.rows) === JSON.stringify(this.rows); }
   toDOM(view: EditorView) {
     const wrapper = document.createElement('div');
     wrapper.className = 'cm-live-table-wrap';
+
+    // 표 원문을 구조 변경(행·열 추가/삭제)한 뒤 같은 범위의 문서 텍스트로 교체한다.
+    const applyChange = (transform: (model: TableModel) => TableModel) => {
+      const model = parseTableText(view.state.doc.sliceString(this.from, this.to));
+      if (!model) {
+        activate(view, this.from);
+        return;
+      }
+      view.dispatch({ changes: { from: this.from, to: this.to, insert: buildTableText(transform(model)) } });
+    };
+    const toolbar = document.createElement('div');
+    toolbar.className = 'cm-live-table-toolbar';
+    const tools: Array<{ label: string; title: string; run: (model: TableModel) => TableModel }> = [
+      { label: '+ 행', title: '아래에 행 추가', run: appendRow },
+      { label: '− 행', title: '마지막 행 삭제', run: removeLastRow },
+      { label: '+ 열', title: '오른쪽에 열 추가', run: appendColumn },
+      { label: '− 열', title: '마지막 열 삭제', run: removeLastColumn },
+    ];
+    for (const tool of tools) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cm-live-table-tool';
+      button.textContent = tool.label;
+      button.title = tool.title;
+      button.addEventListener('click', (event) => {
+        // 래퍼의 클릭(원문 편집 전환)으로 번지지 않게 한다.
+        event.preventDefault();
+        event.stopPropagation();
+        applyChange(tool.run);
+      });
+      toolbar.append(button);
+    }
+    wrapper.append(toolbar);
+
     const table = document.createElement('table');
     this.rows.forEach((row, rowIndex) => {
       const section = rowIndex === 0 ? table.createTHead() : table.tBodies[0] ?? table.createTBody();
@@ -686,7 +751,7 @@ function buildDecorationParts(
     } else if (element.kind === 'codeBlock') {
       if (!element.active && element.block) addBlock(element.from, element.to, Decoration.replace({ widget: new CodeBlockWidget(element.from, element.code, element.language), block: true }));
     } else if (element.kind === 'table') {
-      if (!element.active && element.block) addBlock(element.from, element.to, Decoration.replace({ widget: new TableWidget(element.from, element.rows), block: true }));
+      if (!element.active && element.block) addBlock(element.from, element.to, Decoration.replace({ widget: new TableWidget(element.from, element.to, element.rows), block: true }));
     } else if (element.kind === 'rule') {
       if (!element.active && element.block) addBlock(element.from, element.to, Decoration.replace({ widget: new RuleWidget(element.from), block: true }));
     } else if (element.kind === 'reference') {
@@ -750,6 +815,15 @@ const livePreviewTheme = EditorView.theme({
   '.cm-live-code-block > span': { position: 'absolute', top: '7px', right: '10px', color: '#aaa197', fontFamily: 'var(--font-code)', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '.06em' },
   '.cm-live-code-block pre': { margin: '0', overflow: 'auto', whiteSpace: 'pre-wrap', fontFamily: 'var(--font-code)', fontSize: '14px', lineHeight: '1.65' },
   '.cm-live-table-wrap': { margin: '10px 0', overflowX: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--widget-radius)', cursor: 'text' },
+  '.cm-live-table-toolbar': { display: 'flex', gap: '4px', padding: '6px 8px', borderBottom: '1px solid var(--line)', background: 'var(--markdown-code-bg)', transition: 'opacity .12s ease' },
+  // 마우스가 있는 기기에서만 hover 전까지 숨긴다. 터치 기기는 hover가 없어 항상 보여야 하고,
+  // 숨긴 동안에는 눌리지 않게 해 보이지 않는 버튼으로 행·열이 바뀌는 일을 막는다.
+  '@media (hover: hover)': {
+    '.cm-live-table-toolbar': { opacity: '0', pointerEvents: 'none' },
+    '.cm-live-table-wrap:hover .cm-live-table-toolbar, .cm-live-table-wrap:focus-within .cm-live-table-toolbar': { opacity: '1', pointerEvents: 'auto' },
+  },
+  '.cm-live-table-tool': { height: '24px', padding: '0 9px', border: '1px solid var(--line)', borderRadius: '6px', background: 'transparent', color: 'var(--markdown-muted)', cursor: 'pointer', fontSize: '12px', fontWeight: '600' },
+  '.cm-live-table-tool:hover': { background: 'var(--surface-hover)', color: 'var(--markdown-heading)' },
   '.cm-live-table-wrap table': { width: '100%', borderCollapse: 'collapse', fontSize: '14px' },
   '.cm-live-table-wrap th, .cm-live-table-wrap td': { padding: '8px 11px', borderRight: '1px solid var(--line)', borderBottom: '1px solid var(--line)', textAlign: 'left' },
   '.cm-live-table-wrap tr:last-child td': { borderBottom: '0' },
@@ -791,5 +865,6 @@ export function livePreview(navigate?: (target: string) => void) {
     provide: (field) => EditorView.decorations.from(field),
   });
 
-  return [inlinePlugin, blockField, livePreviewTheme];
+  // 코드 블록 span이 쓰는 기본 하이라이트 스타일의 CSS가 항상 마운트되도록 함께 등록한다.
+  return [inlinePlugin, blockField, livePreviewTheme, syntaxHighlighting(defaultHighlightStyle, { fallback: true })];
 }

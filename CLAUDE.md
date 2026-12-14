@@ -9,7 +9,7 @@
 - 해당 커밋은 원격 브랜치에 푸시되어 있다.
 - 인플레이스 마크다운 라이브 프리뷰 변경은 현재 작업 트리에 있으며 아직 커밋되지 않았다.
 - `LIVE_PREVIEW_IMPLEMENTATION.md`는 사용자가 제공한 구현 참고 문서이므로 임의로 삭제하거나 덮어쓰지 않는다.
-- 이 서버(KERYON, `/home/jarvis/Workspace/WebObsidian`)에 Docker Compose로 배포되어 `https://writer.kerydos.com`에서 서비스 중이다. 컨테이너는 `webobsidian` 이름으로 기존 `gototop-net` 공유 네트워크에 연결되며, 리버스 프록시와 TLS는 `/home/jarvis/Workspace/Caddy/Caddyfile`의 Caddy 컨테이너가 처리한다. DNS(`writer.kerydos.com` A 레코드)는 Cloudflare에서 관리하며 `/home/jarvis/Workspace/Caddy/cloudflare-ddns/`의 DDNS 스크립트가 다른 kerydos.com 서브도메인과 함께 갱신한다.
+- 이 서버(KERYON, `/home/jarvis/Workspace/markdown-knowledge-webapp`)에 Docker Compose로 배포되어 `https://writer.kerydos.com`에서 서비스 중이다. 컨테이너는 `webobsidian` 이름으로 기존 `gototop-net` 공유 네트워크에 연결되며, 리버스 프록시와 TLS는 `/home/jarvis/Workspace/Caddy/Caddyfile`의 Caddy 컨테이너가 처리한다. DNS(`writer.kerydos.com` A 레코드)는 Cloudflare에서 관리하며 `/home/jarvis/Workspace/Caddy/cloudflare-ddns/`의 DDNS 스크립트가 다른 kerydos.com 서브도메인과 함께 갱신한다.
 - 운영 비밀번호는 `WebObsidian/.env`(git 미포함)의 `WEBOBSIDIAN_PASSWORD`에 있다. 값은 이 문서에 기록하지 않는다.
 - 참고: 이 환경의 Bash 도구는 프로젝트 작업 디렉터리 밖의 파일(예: `/home/jarvis/Workspace/Caddy`)에 대해 실제 호스트와 다른 캐시 뷰를 보일 수 있었다. 그런 파일을 수정한 뒤에는 관련 컨테이너를 재시작해 반영 여부를 반드시 확인할 것.
 
@@ -157,8 +157,9 @@ docker compose up -d --build
 - 일반 링크, 자동 링크, 참조 링크
 - 위키 링크 `[[문서|표시 이름]]`
 - 이미지
-- fenced 및 indented 코드 블록
-- GFM 표 — 셀 내부의 굵게·기울임·취소선·인라인 코드·형광펜·링크도 함께 렌더링
+- fenced 및 indented 코드 블록(주요 언어 구문 강조 — `@codemirror/language-data`를 동적 로드해 적용하며, `@lezer/highlight`의 `highlightCode`로 정적 span을 만들어 렌더링한다)
+- `[[` 입력 시 볼트의 노트 이름 자동완성(선택하면 `]]`까지 완성하며, 없는 노트는 클릭 시 생성 규칙을 따른다)
+- GFM 표 — 셀 내부의 굵게·기울임·취소선·인라인 코드·형광펜·링크도 함께 렌더링. 표 위젯에 행·열 추가/삭제 툴바가 있다(마우스 기기는 hover 시에만 표시, 터치 기기는 항상 표시. 마지막 행·열 기준, 마지막 열은 삭제되지 않음)
 - 수평선
 - 링크 참조 정의 숨김
 - YAML 프론트매터(`---`로 감싼 블록)를 별도 속성 위젯으로 표시. 프론트매터가 없으면 문서 맨 앞의 `---`는 평범한 수평선으로 처리된다.
@@ -251,7 +252,7 @@ npm run lint
 npm run build
 ```
 
-마지막 확인 결과는 테스트 14개 파일, 총 98개 테스트 통과와 프로덕션 빌드 성공이다. 웹 터미널은 데몬·서버·클라이언트를 임시 소켓과 포트로 띄워 미인증 401, 로그인 후 PTY 출력, 작업 디렉터리, 리사이즈 반영을 실제 WebSocket 왕복으로 확인했다. (이 서버에서 vitest 기본 forks 풀가 때때로 멈출 수 있다. 그때는 `npx vitest run --pool=threads`로 실행한다.) 빌드 시 `MarkdownEditor` 청크가 500 kB를 넘는다는 경고가 있지만 실패는 아니다. `src/components/editor/livePreview.test.ts`는 파일 상단의 `// @vitest-environment happy-dom` 지시어로 이 파일만 DOM 환경에서 실행되며(다른 테스트는 기본 node 환경 유지), 위젯이 실제로 생성하는 DOM까지 검증한다. 서버 환경(KERYON)에서 Docker 컨테이너를 재빌드·재배포한 뒤 `https://writer.kerydos.com`에 실제 로그인해 브라우저에서 기능을 직접 확인하는 방식으로도 검증했다.
+마지막 확인 결과는 테스트 18개 파일, 총 124개 테스트 통과와 프로덕션 빌드 성공이다. 웹 터미널은 데몬·서버·클라이언트를 임시 소켓과 포트로 띄워 미인증 401, 로그인 후 PTY 출력, 작업 디렉터리, 리사이즈 반영을 실제 WebSocket 왕복으로 확인했다. (이 서버에서 vitest 기본 forks 풀가 때때로 멈출 수 있다. 그때는 `npx vitest run --pool=threads`로 실행한다.) 빌드 시 `MarkdownEditor` 청크가 500 kB를 넘는다는 경고가 있지만 실패는 아니다. `src/components/editor/livePreview.test.ts`는 파일 상단의 `// @vitest-environment happy-dom` 지시어로 이 파일만 DOM 환경에서 실행되며(다른 테스트는 기본 node 환경 유지), 위젯이 실제로 생성하는 DOM까지 검증한다. 서버 환경(KERYON)에서 Docker 컨테이너를 재빌드·재배포한 뒤 `https://writer.kerydos.com`에 실제 로그인해 브라우저에서 기능을 직접 확인하는 방식으로도 검증했다.
 
 ## 알려진 제한사항
 
@@ -260,7 +261,7 @@ npm run build
 - 각주(`[^1]`, `[^1]: 내용`)는 아직 지원하지 않는다. `@lezer/markdown`에 내장 문법이 없어 커스텀 파서가 필요하며, 후속 작업 대상이다.
 - Obsidian 임베드(`![[노트]]`, `![[이미지.png]]`, 노트 전개)는 아직 지원하지 않는다. 이미지 첨부 파일을 서빙하는 백엔드 엔드포인트가 없어 우선 보류했다(아래 첨부 파일 항목 참고).
 - 표 셀 안의 인라인 마크다운은 별도 파서로 다시 렌더링한 정적 HTML이라 셀 내부를 직접 클릭 편집할 수 없다. 전체 위젯을 클릭하면 원문 편집 모드로 전환된다.
-- 코드 블록은 언어 이름만 표시하고 언어별 구문 강조는 제공하지 않는다.
+- 코드 블록 구문 강조는 `@codemirror/language-data`가 제공하는 언어만 적용하며, 해당 언어 청크는 처음 쓸 때 동적으로 내려받는다(강조 스타일은 CodeMirror 기본 하이라이트 색상).
 - 서버 Vault API는 `.md`만 제공하므로 Vault 내부 이미지 첨부 파일을 별도로 서비스하지 않는다. 상대 이미지 경로와 Obsidian 임베드는 첨부 파일 제공 기능 없이는 정상 표시되지 않을 수 있다.
 - 브라우저 로컬 폴더로 전환하는 기존 기능은 남아 있지만 기본 저장소는 서버다. 상단 바의 vault pill 클릭으로 서버·로컬 폴더·브라우저(OPFS) 저장소를 전환할 수 있다. 마지막으로 고른 볼트는 IndexedDB(`settings` 테이블의 `lastVault`, 로컬 폴더는 디렉터리 핸들까지)에 기억해 다음 접속 때 그대로 연다. 로컬 폴더 권한이 'granted'가 아니면(브라우저가 '방문할 때마다 허용'을 기억하지 않은 경우) 서버 볼트를 띄운 채 '다시 열기 / 서버 볼트 유지' 토스트를 보여 준다(권한 요청에는 사용자 클릭이 필요). 볼트별 마지막으로 연 노트는 `webobsidian:lastnote:v1:<kind>:<name>`, 사이드바 폴더 접힘 상태는 `webobsidian:collapsedfolders:v1` localStorage에 저장한다.
 

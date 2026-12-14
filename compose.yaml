@@ -1,3 +1,5 @@
+name: webobsidian
+
 services:
   webobsidian:
     build: .

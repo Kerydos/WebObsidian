@@ -3,6 +3,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState, type Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
+import { findCodeLanguage } from './codeLanguages';
 import { buildLivePreviewDecorations, buildLivePreviewModel, livePreview, sanitizePreviewUrl } from './livePreview';
 import { CjkEmphasis, Highlight, listIndentKeymap } from './markdownExtensions';
 
@@ -326,6 +327,40 @@ describe('in-place Markdown live preview', () => {
         view.dispatch({ selection: { anchor: noteContent.length } });
         view.requestMeasure();
       }).not.toThrow();
+    } finally {
+      view?.destroy();
+      container.remove();
+    }
+  });
+
+  it('highlights code blocks with static spans instead of a nested editor, surviving widget rebuilds', async () => {
+    const doc = 'intro\n\n```js\nconst x = 1;\n```\n\nend';
+    const container = document.createElement('div');
+    document.body.append(container);
+    let view: EditorView | undefined;
+    try {
+      view = new EditorView({
+        state: EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage, extensions: Highlight }), livePreview()] }),
+        parent: container,
+      });
+      await findCodeLanguage('js')!.load();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const code = () => container.querySelector('.cm-live-code-block code')!;
+      expect(code().textContent).toBe('const x = 1;');
+      expect(code().querySelector('span[class]')).not.toBeNull();
+      // 중첩 EditorView는 위젯 DOM 재사용 시 destroy되지 않아 누수되므로 만들지 않는다.
+      expect(container.querySelector('.cm-live-code-block .cm-editor')).toBeNull();
+
+      // 커서 이동으로 같은 위젯이 다시 만들어지면 CodeMirror가 기존 DOM을 재사용한다.
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      expect(code().querySelector('span[class]')).not.toBeNull();
+
+      // 앞쪽 편집으로 위치가 바뀌면 새로 그린 뒤 다시 하이라이트한다.
+      view.dispatch({ changes: { from: 0, insert: 'more ' }, selection: { anchor: 0 } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(code().textContent).toBe('const x = 1;');
+      expect(code().querySelector('span[class]')).not.toBeNull();
     } finally {
       view?.destroy();
       container.remove();
