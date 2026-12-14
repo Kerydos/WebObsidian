@@ -13,10 +13,12 @@ export default defineConfig({
       output: {
         // CodeMirror·Lezer(에디터 엔진)와 아이콘 라이브러리를 별도 청크로 분리해
         // 단일 청크가 500kB 권장 한도를 넘지 않게 하고 캐시 효율을 높인다.
+        // 에디터 코어와 아이콘만 별도 청크로 분리한다. language-data가 동적으로 불러오는
+        // 언어 패키지(@codemirror/lang-* 등)는 그룹에서 제외해 각각 작은 청크로 남긴다.
         advancedChunks: {
           groups: [
-            { name: 'lezer', test: /[\\/]node_modules[\\/]@lezer[\\/]/ },
-            { name: 'codemirror', test: /[\\/]node_modules[\\/](@codemirror|@uiw)[\\/]/ },
+            { name: 'codemirror', test: /[\\/]node_modules[\\/](@codemirror[\\/](autocomplete|commands|language|lint|search|state|view)|@uiw)[\\/]/ },
+            { name: 'lezer', test: /[\\/]node_modules[\\/]@lezer[\\/](common|highlight|lr|markdown)[\\/]/ },
             { name: 'lucide', test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
           ],
         },

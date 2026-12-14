@@ -271,6 +271,7 @@ function WorkspaceApp({ onLoggedOut }: { onLoggedOut: () => void }) {
               onChange={vault.setEditorValue}
               onNavigateWikiLink={vault.navigateLink}
               diagnostics={spell?.path === vault.activePath && spell.text === vault.editorValue ? spell.diagnostics : undefined}
+              getNotePaths={() => [...vault.documents.keys()].sort((x, y) => x.localeCompare(y))}
               onReady={(scrollToLine) => { scrollToHeadingRef.current = scrollToLine; }}
               onScrollLine={(line) => setReaderPosition((current) => current?.path === vault.activePath && current?.line === line ? current : { path: vault.activePath!, line })}
             />}
