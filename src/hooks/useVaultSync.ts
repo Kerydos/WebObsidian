@@ -4,7 +4,7 @@ import { subscribeVaultChanges } from '../lib/vault/server';
 
 interface UseVaultSyncOptions {
   repository: VaultRepository;
-  saveActive: () => Promise<void>;
+  saveActive: () => Promise<unknown>;
   reload: () => Promise<void>;
   hasDocument: (path: string) => boolean;
   onRemoteUpsert: (path: string, revision?: string) => Promise<void>;

@@ -252,7 +252,7 @@ npm run lint
 npm run build
 ```
 
-마지막 확인 결과는 테스트 14개 파일, 총 98개 테스트 통과와 프로덕션 빌드 성공이다. 웹 터미널은 데몬·서버·클라이언트를 임시 소켓과 포트로 띄워 미인증 401, 로그인 후 PTY 출력, 작업 디렉터리, 리사이즈 반영을 실제 WebSocket 왕복으로 확인했다. (이 서버에서 vitest 기본 forks 풀가 때때로 멈출 수 있다. 그때는 `npx vitest run --pool=threads`로 실행한다.) 빌드 시 `MarkdownEditor` 청크가 500 kB를 넘는다는 경고가 있지만 실패는 아니다. `src/components/editor/livePreview.test.ts`는 파일 상단의 `// @vitest-environment happy-dom` 지시어로 이 파일만 DOM 환경에서 실행되며(다른 테스트는 기본 node 환경 유지), 위젯이 실제로 생성하는 DOM까지 검증한다. 서버 환경(KERYON)에서 Docker 컨테이너를 재빌드·재배포한 뒤 `https://writer.kerydos.com`에 실제 로그인해 브라우저에서 기능을 직접 확인하는 방식으로도 검증했다.
+마지막 확인 결과는 테스트 18개 파일, 총 124개 테스트 통과와 프로덕션 빌드 성공이다. 웹 터미널은 데몬·서버·클라이언트를 임시 소켓과 포트로 띄워 미인증 401, 로그인 후 PTY 출력, 작업 디렉터리, 리사이즈 반영을 실제 WebSocket 왕복으로 확인했다. (이 서버에서 vitest 기본 forks 풀가 때때로 멈출 수 있다. 그때는 `npx vitest run --pool=threads`로 실행한다.) 빌드 시 `MarkdownEditor` 청크가 500 kB를 넘는다는 경고가 있지만 실패는 아니다. `src/components/editor/livePreview.test.ts`는 파일 상단의 `// @vitest-environment happy-dom` 지시어로 이 파일만 DOM 환경에서 실행되며(다른 테스트는 기본 node 환경 유지), 위젯이 실제로 생성하는 DOM까지 검증한다. 서버 환경(KERYON)에서 Docker 컨테이너를 재빌드·재배포한 뒤 `https://writer.kerydos.com`에 실제 로그인해 브라우저에서 기능을 직접 확인하는 방식으로도 검증했다.
 
 ## 알려진 제한사항
 

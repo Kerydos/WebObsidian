@@ -166,7 +166,7 @@ function WorkspaceApp({ onLoggedOut }: { onLoggedOut: () => void }) {
   }, []);
 
   const logout = async () => {
-    await vault.saveActive();
+    if (!(await vault.saveBeforeLeaving())) return;
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
@@ -213,7 +213,7 @@ function WorkspaceApp({ onLoggedOut }: { onLoggedOut: () => void }) {
   const selectServerVault = useCallback(async () => {
     setSwitcherOpen(false);
     if (vault.repository.kind === 'server') return;
-    await vault.saveActive();
+    if (!(await vault.saveBeforeLeaving())) return;
     vault.setSelectedFolder(null);
     await vault.loadRepository(new ServerVaultRepository());
   }, [vault]);
@@ -221,7 +221,7 @@ function WorkspaceApp({ onLoggedOut }: { onLoggedOut: () => void }) {
   const selectOpfsVault = useCallback(async () => {
     setSwitcherOpen(false);
     if (vault.repository.kind === 'opfs') return;
-    await vault.saveActive();
+    if (!(await vault.saveBeforeLeaving())) return;
     vault.setSelectedFolder(null);
     await vault.loadRepository(new OpfsVaultRepository());
   }, [vault]);
